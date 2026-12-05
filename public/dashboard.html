@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Huffaz live dashboard</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 16px; color-scheme: light dark; }
+    input, button { font: inherit; padding: 8px; margin-bottom: 8px; }
+    li { margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Huffaz live dashboard</h1>
+  <form id="login">
+    <input id="email" type="email" placeholder="Email" aria-label="Email" required>
+    <input id="password" type="password" placeholder="Password" aria-label="Password" required>
+    <button>Sign in</button>
+  </form>
+  <p id="status" role="status"></p>
+  <section id="view" hidden>
+    <h2>Students</h2>
+    <ul id="students"></ul>
+    <h2>Just logged</h2>
+    <ul id="feed"></ul>
+  </section>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let token;
+    const names = new Map();
+
+    async function api(path, body) {
+      const response = await fetch(path, {
+        method: body ? 'POST' : 'GET',
+        headers: { 'content-type': 'application/json', ...(token && { authorization: 'Bearer ' + token }) },
+        body: body && JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error((await response.json()).message);
+      return response.json();
+    }
+
+    // textContent only: names are user input.
+    function item(list, id) {
+      let li = id && document.getElementById(id);
+      if (!li) {
+        li = document.createElement('li');
+        if (id) li.id = id;
+        $(list).prepend(li);
+      }
+      return li;
+    }
+
+    async function show(student) {
+      const s = await api('/students/' + student + '/summary');
+      item('students', 'student-' + student).textContent =
+        `${names.get(student)}: today ${s.today.sabaq} sabaq, ${s.today.sabqi} sabqi, ${s.today.manzil} manzil. Streak ${s.streak}.`;
+    }
+
+    $('login').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        token = (await api('/auth/login', { email: $('email').value, password: $('password').value })).token;
+        for (const student of await api('/students')) {
+          names.set(student.id, student.name);
+          await show(student.id);
+        }
+        const socket = io('/live', { auth: { token } });
+        socket.on('connect', () => ($('status').textContent = 'Live'));
+        socket.on('disconnect', () => ($('status').textContent = 'Disconnected'));
+        socket.on('lesson.logged', async (e) => {
+          item('feed').textContent = `${names.get(e.studentId) ?? 'A student'}: ${e.pages} page(s) of ${e.track}`;
+          if (names.has(e.studentId)) await show(e.studentId);
+        });
+        $('login').hidden = true;
+        $('view').hidden = false;
+      } catch (error) {
+        $('status').textContent = error.message;
+      }
+    });
+  </script>
+</body>
+</html>

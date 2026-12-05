@@ -1,0 +1,72 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: huffaz }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 3s --health-retries 20
+      redis:
+        image: redis:8
+        ports: ["6379:6379"]
+      mongo:
+        image: mongo:8
+        ports: ["27017:27017"]
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/huffaz
+      REDIS_URL: redis://127.0.0.1:6379
+      MONGO_URL: mongodb://127.0.0.1:27017/huffaz
+      JWT_SECRET: ci-only-secret-ci-only-secret-ci-only
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run test:e2e
+      - run: npm run build
+      - run: npm run smoke
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e:browser
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t huffaz-api:local .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ci
+      - run: kind load docker-image huffaz-api:local --name ci
+      - name: Databases
+        run: |
+          kubectl apply -f k8s/local-databases.yaml
+          kubectl wait --for=condition=available deployment/postgres deployment/mongo deployment/redis --timeout=180s
+      - name: API and worker
+        run: |
+          kubectl create secret generic huffaz-api-env \
+            --from-literal=DATABASE_URL=postgres://postgres:postgres@postgres:5432/huffaz \
+            --from-literal=MONGO_URL=mongodb://mongo:27017/huffaz \
+            --from-literal=REDIS_URL=redis://redis:6379 \
+            --from-literal=JWT_SECRET="$(openssl rand -hex 32)"
+          kubectl apply -f k8s/app.yaml
+          kubectl rollout status deployment/api --timeout=180s
+          kubectl rollout status deployment/worker --timeout=180s
+      - name: Health through the Service
+        run: |
+          kubectl port-forward service/api 8080:80 &
+          sleep 3
+          curl -fsS http://127.0.0.1:8080/health
+      - if: failure()
+        run: kubectl get pods; kubectl logs deployment/api --tail=50; kubectl logs deployment/worker --tail=50

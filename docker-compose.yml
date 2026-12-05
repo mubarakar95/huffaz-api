@@ -1,0 +1,45 @@
+x-app: &app
+  build: .
+  image: huffaz-api:local
+  environment:
+    DATABASE_URL: postgres://postgres:postgres@postgres:5432/huffaz
+    MONGO_URL: mongodb://mongo:27017/huffaz
+    REDIS_URL: redis://redis:6379
+    JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    NOTIFY_WEBHOOK_URL: ${NOTIFY_WEBHOOK_URL:-}
+
+services:
+  api:
+    <<: *app
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+      mongo: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      retries: 20
+  worker:
+    <<: *app
+    command: ["node", "dist/worker.js"]
+    # Starts once the API has run the database migrations.
+    depends_on:
+      api: { condition: service_healthy }
+  postgres:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: huffaz }
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 3s
+      retries: 20
+  mongo:
+    image: mongo:8
+    volumes: ["mongo:/data/db"]
+  redis:
+    image: redis:8
+
+volumes:
+  pg:
+  mongo:
