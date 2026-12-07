@@ -29,7 +29,7 @@
 
   <br />
 
-  <img src="docs/images/hero-banner.jpg" alt="Huffaz API — NestJS Backend with JWT Roles, PostgreSQL 17, MongoDB 8, Redis Cache, BullMQ Worker, and Live WebSockets" width="100%" />
+  <img src="docs/images/featured-banner.jpg" alt="Huffaz — Every student, every lesson. All in one calm hub." width="100%" />
 </div>
 
 <br />
@@ -301,10 +301,6 @@ kubectl apply -f k8s/app.yaml
 
 No license has been specified (`UNLICENSED` in `package.json`). All rights reserved by the author.
 
-<br />
-
 <div align="center">
-  <img src="docs/images/featured-banner.jpg" alt="Huffaz — Every student, every lesson. All in one calm hub." width="100%" />
-  <br /><br />
   <p>Built by <a href="https://github.com/mubarakar95">Mubarak AR</a> for Hifz institutions.</p>
 </div>
